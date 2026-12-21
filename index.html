@@ -112,23 +112,26 @@
         </div>
 
         <div class="field-group">
-          <label for="room-code-input">รหัสห้อง (Room Code)</label>
+          <label for="room-code-input">รหัสห้อง (ตัวเลข)</label>
           <div class="room-row">
-            <input id="room-code-input" type="text" maxlength="8" placeholder="เช่น AR2026" autocomplete="off" />
+            <input id="room-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="1234" autocomplete="off" />
             <button id="create-room-btn" class="secondary-btn" type="button">สร้างห้อง</button>
           </div>
         </div>
 
-        <button id="join-room-btn" class="primary-btn" type="button">เข้าร่วมห้อง / JOIN ROOM</button>
-        <button id="solo-mode-btn" class="secondary-btn full-width" type="button">🎯 เล่นคนเดียว / ทดสอบบอท (ไม่ต้องใช้ Firebase)</button>
+        <button id="join-room-btn" class="primary-btn" type="button">เข้าห้อง</button>
+        <button id="solo-mode-btn" class="secondary-btn full-width" type="button">🎯 เล่นคนเดียว / ทดสอบบอท</button>
         <p id="lobby-error" class="error-text hidden"></p>
       </div>
 
       <!-- Waiting Room View (after joining) -->
       <div id="waiting-room" class="waiting-room hidden">
         <div class="room-header">
-          <span>ROOM CODE: <strong id="display-room-code">----</strong></span>
-          <button id="leave-room-btn" class="text-btn" type="button">ออกห้อง</button>
+          <span>ห้อง: <strong id="display-room-code">----</strong></span>
+          <div class="room-header-actions">
+            <button id="copy-link-btn" class="secondary-btn" type="button" style="padding: 5px 9px; font-size: 11px;">📋 คัดลอกลิงก์</button>
+            <button id="leave-room-btn" class="text-btn" type="button">ออกห้อง</button>
+          </div>
         </div>
 
         <div class="teams-roster">

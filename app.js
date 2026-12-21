@@ -41,6 +41,7 @@ const soloModeBtn = document.getElementById('solo-mode-btn');
 const lobbyError = document.getElementById('lobby-error');
 
 const displayRoomCode = document.getElementById('display-room-code');
+const copyLinkBtn = document.getElementById('copy-link-btn');
 const leaveRoomBtn = document.getElementById('leave-room-btn');
 const rosterRed = document.getElementById('roster-red');
 const rosterBlue = document.getElementById('roster-blue');
@@ -606,12 +607,35 @@ function showLobbyError(msg) {
 }
 
 function generateRoomCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 5; i++) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  return String(Math.floor(1000 + Math.random() * 9000));
+}
+
+function generateRandomNickname() {
+  const prefixes = [
+    'มือปืน',
+    'เสือเดียว',
+    'สิงห์ปืนไว',
+    'เจ้าพ่อ',
+    'สไนเปอร์',
+    'นักแม่นปืน',
+    'จอมโจร',
+    'พยัคฆ์',
+  ];
+  const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+  const num = Math.floor(10 + Math.random() * 90);
+  return `${prefix}${num}`;
+}
+
+function initLobbyDefaults() {
+  // Auto-generate random nickname on load
+  if (!playerNameInput.value.trim()) {
+    playerNameInput.value = generateRandomNickname();
   }
-  return code;
+
+  // Use ?room=XXXX from invite link if present, otherwise auto-generate numeric code
+  const params = new URLSearchParams(window.location.search);
+  const urlRoom = (params.get('room') || '').replace(/\D/g, '').slice(0, 6);
+  roomCodeInput.value = urlRoom || generateRoomCode();
 }
 
 async function enterRoom(isCreate) {
@@ -625,20 +649,13 @@ async function enterRoom(isCreate) {
   await enterFullscreenAndLandscape();
   await requestMotionAndOrientationPermissions();
 
-  const name = playerNameInput.value.trim();
-  if (!name) {
-    showLobbyError('กรุณากรอกชื่อเล่นก่อนเข้าห้อง');
-    return;
-  }
+  const name = playerNameInput.value.trim() || generateRandomNickname();
+  playerNameInput.value = name;
 
-  let code = roomCodeInput.value.trim().toUpperCase();
-  if (isCreate && !code) {
+  let code = roomCodeInput.value.trim().replace(/\D/g, '');
+  if (!code) {
     code = generateRoomCode();
     roomCodeInput.value = code;
-  }
-  if (!code) {
-    showLobbyError('กรุณากรอกรหัสห้อง (Room Code)');
-    return;
   }
 
   state.name = name;
@@ -1184,6 +1201,17 @@ createRoomBtn.addEventListener('click', () => { state.soloMode = false; enterRoo
 joinRoomBtn.addEventListener('click', () => { state.soloMode = false; enterRoom(false); });
 soloModeBtn.addEventListener('click', startSoloMode);
 leaveRoomBtn.addEventListener('click', leaveRoom);
+copyLinkBtn.addEventListener('click', async () => {
+  if (!state.roomCode) return;
+  const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomCode}`;
+  try {
+    await navigator.clipboard.writeText(inviteUrl);
+    copyLinkBtn.textContent = '✅ คัดลอกแล้ว';
+    setTimeout(() => { copyLinkBtn.textContent = '📋 คัดลอกลิงก์'; }, 1800);
+  } catch {
+    window.prompt('คัดลอกลิงก์ชวนเพื่อน:', inviteUrl);
+  }
+});
 startMatchBtn.addEventListener('click', hostStartMatch);
 rematchBtn.addEventListener('click', hostRestartMatch);
 
@@ -1263,4 +1291,5 @@ closeSettingsBtn.addEventListener('click', () => {
   settingsModal.classList.add('hidden');
 });
 
+initLobbyDefaults();
 setupTouchDragFallback();
