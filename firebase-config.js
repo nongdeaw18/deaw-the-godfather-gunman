@@ -2,15 +2,14 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getDatabase } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js';
 
-// TODO: นำค่า Config จาก Firebase Console -> Project Settings -> Your apps มาใส่ที่นี่
 export const firebaseConfig = {
-  apiKey: 'YOUR_API_KEY',
-  authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
-  databaseURL: 'https://YOUR_PROJECT_ID-default-rtdb.firebaseio.com',
-  projectId: 'YOUR_PROJECT_ID',
-  storageBucket: 'YOUR_PROJECT_ID.appspot.com',
-  messagingSenderId: 'YOUR_SENDER_ID',
-  appId: 'YOUR_APP_ID',
+  apiKey: 'AIzaSyBMYB38x1JIt3SheVt399k7sWnZx6pg_CU',
+  authDomain: 'deaw-godfather-gunman.firebaseapp.com',
+  databaseURL: 'https://deaw-godfather-gunman-default-rtdb.asia-southeast1.firebasedatabase.app',
+  projectId: 'deaw-godfather-gunman',
+  storageBucket: 'deaw-godfather-gunman.firebasestorage.app',
+  messagingSenderId: '381599704049',
+  appId: '1:381599704049:web:9d80284de28281f68b1a50',
 };
 
 export const isFirebaseConfigured =
