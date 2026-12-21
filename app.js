@@ -59,6 +59,7 @@ const backLobbyBtn = document.getElementById('back-lobby-btn');
 
 const cameraContainer = document.getElementById('camera-container');
 const cameraFeed = document.getElementById('camera-feed');
+const uiStage = document.getElementById('ui-stage');
 const cameraFallback = document.getElementById('camera-fallback');
 const arLayer = document.getElementById('ar-layer');
 const crosshair = document.getElementById('crosshair');
@@ -455,6 +456,9 @@ async function enterFullscreen() {
   } catch (err) {
     console.warn('Landscape orientation lock unsupported (e.g. iOS Safari/Desktop):', err);
   }
+
+  applyCameraTransform();
+  setTimeout(applyCameraTransform, 250);
 }
 
 function normalizeRotationDeg(deg) {
@@ -475,17 +479,29 @@ function getScreenOrientationAngle() {
 }
 
 function applyCameraTransform() {
-  const isViewportPortrait = window.innerHeight > window.innerWidth;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const isViewportPortrait = vh > vw;
   state.forceLandscapeUi = isViewportPortrait;
   document.body.classList.toggle('force-landscape-ui', isViewportPortrait);
+
+  if (uiStage) {
+    if (isViewportPortrait) {
+      uiStage.style.width = `${vh}px`;
+      uiStage.style.height = `${vw}px`;
+    } else {
+      uiStage.style.width = '';
+      uiStage.style.height = '';
+    }
+  }
 
   if (!cameraFeed || !cameraContainer) return;
   const baseCamRot = isViewportPortrait ? 90 : 0;
   const total = normalizeRotationDeg(baseCamRot + state.manualCameraRotation);
   state.totalCameraRotation = total;
 
-  const cw = cameraContainer.clientWidth || window.innerWidth;
-  const ch = cameraContainer.clientHeight || window.innerHeight;
+  const cw = cameraContainer.clientWidth || vw;
+  const ch = cameraContainer.clientHeight || vh;
   const isQuarterTurn = Math.abs(total) === 90;
 
   // Swap width/height on 90/-90 turns so object-fit: cover fills the screen without stretching
@@ -1539,8 +1555,16 @@ backLobbyBtn.addEventListener('click', async () => {
 fireBtn.addEventListener('click', fireWeapon);
 reloadBtn.addEventListener('click', reloadAmmo);
 fullscreenBtn.addEventListener('click', toggleFullscreen);
-document.addEventListener('fullscreenchange', updateFullscreenIcon);
-document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
+document.addEventListener('fullscreenchange', () => {
+  updateFullscreenIcon();
+  applyCameraTransform();
+  setTimeout(applyCameraTransform, 200);
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  updateFullscreenIcon();
+  applyCameraTransform();
+  setTimeout(applyCameraTransform, 200);
+});
 if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
   screen.orientation.addEventListener('change', applyCameraTransform);
 }
