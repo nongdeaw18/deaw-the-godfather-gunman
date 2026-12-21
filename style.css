@@ -296,6 +296,96 @@ body.screen-shake #hud {
   box-shadow: 0 0 16px var(--red);
 }
 
+#crosshair.locked .ch-ring {
+  border-color: #ff2e4d;
+  box-shadow: 0 0 18px rgba(255, 46, 77, 0.9);
+  transform: scale(0.92);
+  transition: transform 0.1s ease, border-color 0.1s ease;
+}
+
+/* Real-Time Person Detection Target Box */
+.person-box {
+  position: absolute;
+  border: 2px solid rgba(0, 240, 255, 0.55);
+  border-radius: 10px;
+  box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
+  pointer-events: none;
+  transition: border-color 0.08s ease, box-shadow 0.08s ease;
+}
+
+.person-box.locked {
+  border: 2.5px solid #ff2e4d;
+  box-shadow: 0 0 22px rgba(255, 46, 77, 0.75), inset 0 0 18px rgba(255, 46, 77, 0.18);
+}
+
+.person-box-label {
+  position: absolute;
+  top: -24px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  background: rgba(7, 11, 18, 0.8);
+  border: 1px solid rgba(0, 240, 255, 0.5);
+  color: var(--cyan);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.5px;
+}
+
+.person-box.locked .person-box-label {
+  background: rgba(255, 46, 77, 0.92);
+  border-color: #fff;
+  color: #fff;
+}
+
+/* Compact Opponent HP Strip at Top HUD */
+.enemy-roster-hud {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.enemy-chip {
+  background: rgba(10, 18, 30, 0.78);
+  border: 1px solid rgba(255, 59, 92, 0.55);
+  border-radius: 10px;
+  padding: 5px 10px;
+  min-width: 118px;
+  backdrop-filter: blur(4px);
+}
+
+.enemy-chip.team-blue {
+  border-color: rgba(41, 121, 255, 0.65);
+}
+
+.enemy-chip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.enemy-chip-hp {
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.enemy-chip .enemy-hp-track {
+  margin-top: 0;
+  height: 5px;
+}
+
+.enemy-chip.team-blue .enemy-hp-fill {
+  background: linear-gradient(90deg, #2979ff, #00e5ff);
+}
+
 /* Hit Marker (✕ red expand & fade 200ms) */
 .hit-marker {
   position: absolute;
@@ -609,7 +699,7 @@ body.screen-shake #hud {
   padding: 12px;
 }
 
-/* Force Landscape Overlay */
+/* Force Portrait Overlay (shows on mobile if rotated to landscape) */
 .rotate-overlay {
   position: fixed;
   inset: 0;
@@ -623,7 +713,7 @@ body.screen-shake #hud {
   text-align: center;
 }
 
-@media (orientation: portrait) {
+@media (orientation: landscape) and (max-height: 520px) {
   .rotate-overlay {
     display: flex;
   }
@@ -634,21 +724,21 @@ body.screen-shake #hud {
   background: rgba(14, 22, 36, 0.96);
   border: 1px solid var(--border-glow);
   border-radius: 20px;
-  padding: 28px 22px;
+  padding: 24px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
 }
 
 .rotate-icon {
-  font-size: 52px;
-  animation: rotatePhone 1.8s ease-in-out infinite;
+  font-size: 48px;
+  animation: rotatePhoneToPortrait 1.8s ease-in-out infinite;
 }
 
 .rotate-card h2 {
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 800;
   color: var(--cyan);
 }
@@ -659,85 +749,9 @@ body.screen-shake #hud {
   line-height: 1.5;
 }
 
-@keyframes rotatePhone {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(90deg); }
-}
-
-/* Compact Landscape Mobile Adjustments */
-@media (orientation: landscape) and (max-height: 520px) {
-  #hud {
-    padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  }
-
-  .hud-panel {
-    padding: 6px 10px;
-  }
-
-  .timer-value {
-    font-size: 17px;
-  }
-
-  .icon-btn {
-    width: 40px;
-    height: 40px;
-    font-size: 17px;
-  }
-
-  .telemetry-strip {
-    margin-top: 4px;
-  }
-
-  .ammo-panel {
-    padding: 7px 12px;
-    gap: 4px;
-    min-width: 132px;
-  }
-
-  #ammo-text {
-    font-size: 22px;
-  }
-
-  .fire-btn {
-    width: 80px;
-    height: 80px;
-    font-size: 15px;
-  }
-
-  .overlay-screen {
-    padding: 10px 18px;
-    align-items: flex-start;
-  }
-
-  .modal-card {
-    max-width: 560px;
-    padding: 14px 18px;
-    margin: auto;
-  }
-
-  .modal-card h1 {
-    font-size: 20px;
-    margin-bottom: 6px;
-  }
-
-  .lobby-form {
-    gap: 8px;
-  }
-
-  .field-group input {
-    padding: 8px 10px;
-    font-size: 14px;
-  }
-
-  .primary-btn {
-    padding: 10px 14px;
-    font-size: 14px;
-  }
-
-  .team-btn {
-    padding: 8px;
-    font-size: 13px;
-  }
+@keyframes rotatePhoneToPortrait {
+  0%, 100% { transform: rotate(90deg); }
+  50% { transform: rotate(0deg); }
 }
 
 /* Overlays & Lobby */

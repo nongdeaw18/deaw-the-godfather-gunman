@@ -52,7 +52,7 @@ const fireBtn = document.getElementById('fire-btn');
 const reloadBtn = document.getElementById('reload-btn');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 const fullscreenIcon = document.getElementById('fullscreen-icon');
-const forceLandscapeBtn = document.getElementById('force-landscape-btn');
+const forcePortraitBtn = document.getElementById('force-portrait-btn');
 const muteBtn = document.getElementById('mute-btn');
 const muteIcon = document.getElementById('mute-icon');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
@@ -86,8 +86,10 @@ const ammoText = document.getElementById('ammo-text');
 const ammoMaxText = document.getElementById('ammo-max-text');
 const reloadHint = document.getElementById('reload-hint');
 const roomPill = document.getElementById('room-pill');
+const aiStatus = document.getElementById('ai-status');
 const compassReadout = document.getElementById('compass-readout');
 const gpsStatus = document.getElementById('gps-status');
+const enemyRosterHud = document.getElementById('enemy-roster-hud');
 
 const resultBadge = document.getElementById('result-badge');
 const resultTitle = document.getElementById('result-title');
@@ -267,6 +269,13 @@ const state = {
   activeStartAt: 0,
   serverTimeOffset: 0,
   sensorsInitialized: false,
+  cameraActive: false,
+  detector: null,
+  detectorReady: false,
+  detectorLoading: false,
+  detectedPeople: [],
+  crosshairLockedOnPerson: false,
+  detectTimer: null,
   hp: DEFAULT_MAX_HP,
   ammo: DEFAULT_MAX_AMMO,
   reloading: false,
@@ -377,7 +386,7 @@ function spawnSoloBots() {
 
 async function startSoloMode() {
   sfx.init();
-  await enterFullscreenAndLandscape();
+  await enterFullscreenAndPortrait();
   await requestMotionAndOrientationPermissions();
   state.soloMode = true;
   state.isHost = true;
@@ -400,8 +409,8 @@ async function startSoloMode() {
   await beginMatch();
 }
 
-// --- Fullscreen & Force Landscape ---
-async function enterFullscreenAndLandscape() {
+// --- Fullscreen & Force Portrait ---
+async function enterFullscreenAndPortrait() {
   const docEl = document.documentElement;
   try {
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
@@ -417,7 +426,7 @@ async function enterFullscreenAndLandscape() {
 
   try {
     if (screen.orientation && typeof screen.orientation.lock === 'function') {
-      await screen.orientation.lock('landscape');
+      await screen.orientation.lock('portrait');
     }
   } catch (err) {
     console.warn('Orientation lock unsupported (e.g. iOS Safari/Desktop):', err);
@@ -433,13 +442,103 @@ async function toggleFullscreen() {
       console.warn('Exit fullscreen error:', err);
     }
   } else {
-    await enterFullscreenAndLandscape();
+    await enterFullscreenAndPortrait();
   }
 }
 
 function updateFullscreenIcon() {
   const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
-  fullscreenIcon.textContent = isFs ? '🗗' : '⛶';
+  fullscreenIcon.innerHTML = isFs
+    ? '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'
+    : '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>';
+}
+
+// --- Real-Time Person Detection (TensorFlow.js + COCO-SSD) ---
+async function initPersonDetector() {
+  if (state.detectorReady || state.detectorLoading) return;
+  state.detectorLoading = true;
+  if (aiStatus) aiStatus.textContent = 'AI เล็งคน: กำลังโหลด...';
+
+  try {
+    // Wait briefly if deferred scripts are still initializing
+    for (let i = 0; i < 40 && typeof window.cocoSsd === 'undefined'; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (typeof window.cocoSsd === 'undefined') {
+      throw new Error('coco-ssd unavailable');
+    }
+    state.detector = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    state.detectorReady = true;
+    if (aiStatus) aiStatus.textContent = 'AI เล็งคน: พร้อม 🎯';
+  } catch (err) {
+    console.warn('Person detector init failed, fallback to bearing:', err);
+    if (aiStatus) aiStatus.textContent = 'AI: โหมดสำรอง';
+  } finally {
+    state.detectorLoading = false;
+  }
+}
+
+function startPersonDetectionLoop() {
+  clearTimeout(state.detectTimer);
+
+  const step = async () => {
+    if (!state.running) return;
+
+    if (
+      state.detectorReady &&
+      state.detector &&
+      state.cameraActive &&
+      cameraFeed.readyState >= 2 &&
+      cameraFeed.videoWidth > 0
+    ) {
+      try {
+        const predictions = await state.detector.detect(cameraFeed, 6, 0.42);
+        const vw = cameraFeed.videoWidth;
+        const vh = cameraFeed.videoHeight;
+        const cw = cameraFeed.clientWidth || window.innerWidth;
+        const ch = cameraFeed.clientHeight || window.innerHeight;
+        const scale = Math.max(cw / vw, ch / vh);
+        const offsetX = (cw - vw * scale) / 2;
+        const offsetY = (ch - vh * scale) / 2;
+        const cx = cw / 2;
+        const cy = ch / 2;
+        const pad = 16;
+
+        let anyLocked = false;
+        const mapped = [];
+
+        for (const p of predictions) {
+          if (p.class !== 'person') continue;
+          const [x, y, w, h] = p.bbox;
+          const left = x * scale + offsetX;
+          const top = y * scale + offsetY;
+          const width = w * scale;
+          const height = h * scale;
+          const locked =
+            cx >= left - pad &&
+            cx <= left + width + pad &&
+            cy >= top - pad &&
+            cy <= top + height + pad;
+          if (locked) anyLocked = true;
+          mapped.push({ left, top, width, height, score: p.score, locked });
+        }
+
+        state.detectedPeople = mapped;
+        state.crosshairLockedOnPerson = anyLocked;
+      } catch (err) {
+        console.warn('Detect step error:', err);
+      }
+    } else {
+      state.detectedPeople = [];
+      state.crosshairLockedOnPerson = false;
+    }
+
+    if (state.running) {
+      state.detectTimer = setTimeout(step, 110);
+    }
+  };
+
+  step();
 }
 
 // --- Sensors & Permissions ---
@@ -470,11 +569,14 @@ async function initSensorsOnce() {
         audio: false,
       });
       cameraFeed.srcObject = stream;
+      state.cameraActive = true;
       cameraFallback.classList.add('hidden');
     } catch {
+      state.cameraActive = false;
       cameraFallback.classList.remove('hidden');
     }
   } else {
+    state.cameraActive = false;
     cameraFallback.classList.remove('hidden');
   }
 
@@ -646,7 +748,7 @@ async function enterRoom(isCreate) {
   }
 
   sfx.init();
-  await enterFullscreenAndLandscape();
+  await enterFullscreenAndPortrait();
   await requestMotionAndOrientationPermissions();
 
   const name = playerNameInput.value.trim() || generateRandomNickname();
@@ -798,7 +900,7 @@ function escapeHtml(str) {
 async function hostStartMatch() {
   if (!state.isHost || !state.roomCode) return;
   sfx.init();
-  await enterFullscreenAndLandscape();
+  await enterFullscreenAndPortrait();
   await requestMotionAndOrientationPermissions();
   const durationSec = state.meta.survivalSeconds || state.customSettings.survivalSeconds || SURVIVAL_SECONDS;
   const startAt = getServerNow() + 3000;
@@ -847,6 +949,7 @@ async function leaveRoom() {
   state.activeStartAt = 0;
   clearInterval(state.timerInterval);
   clearInterval(state.countdownInterval);
+  clearTimeout(state.detectTimer);
   cancelAnimationFrame(state.rafId);
   countdownOverlay.classList.add('hidden');
 
@@ -900,6 +1003,7 @@ function startPreMatchCountdown() {
 
 async function beginMatch() {
   await initSensorsOnce();
+  initPersonDetector();
 
   state.activeStartAt = state.meta.startAt;
   state.running = true;
@@ -908,11 +1012,13 @@ async function beginMatch() {
   state.reloading = false;
   state.shotsFired = 0;
   state.shotsHit = 0;
+  state.detectedPeople = [];
+  state.crosshairLockedOnPerson = false;
   state.timeLeft = state.meta.survivalSeconds || SURVIVAL_SECONDS;
 
   const teamLabel = state.team === 'red' ? '🔴 RED' : '🔵 BLUE';
   hudPlayerLabel.textContent = `${teamLabel} • HP`;
-  roomPill.textContent = `ROOM: ${state.roomCode}`;
+  roomPill.textContent = `ห้อง: ${state.roomCode}`;
   ammoMaxText.textContent = `/ ${state.meta.maxAmmo || DEFAULT_MAX_AMMO}`;
 
   startScreen.classList.add('hidden');
@@ -920,6 +1026,7 @@ async function beginMatch() {
   hud.classList.remove('hidden');
   updateHud();
   startPreMatchCountdown();
+  startPersonDetectionLoop();
 
   clearInterval(state.timerInterval);
   state.timerInterval = setInterval(() => {
@@ -979,9 +1086,13 @@ function evaluateTimeoutWinner() {
 function endMatch(isWin, reason) {
   state.running = false;
   state.countdownActive = false;
+  state.crosshairLockedOnPerson = false;
+  state.detectedPeople = [];
+  crosshair.classList.remove('locked');
   clearInterval(state.timerInterval);
   clearInterval(state.countdownInterval);
   clearInterval(state.botAttackInterval);
+  clearTimeout(state.detectTimer);
   cancelAnimationFrame(state.rafId);
   countdownOverlay.classList.add('hidden');
   sfx.end(isWin);
@@ -1033,29 +1144,67 @@ function fireWeapon() {
   const dmg = state.meta.damage || DEFAULT_DAMAGE;
   let hitAny = false;
 
-  // Only target alive OPPONENTS (no friendly fire!)
-  for (const [uid, p] of Object.entries(state.players)) {
-    if (uid === state.uid || p.team === state.team || !p.alive || p.hp <= 0) continue;
+  const aliveOpponents = Object.entries(state.players).filter(
+    ([uid, p]) => uid !== state.uid && p.team !== state.team && p.alive && p.hp > 0
+  );
 
-    const bearing = calculateBearing(
-      state.playerPos.lat,
-      state.playerPos.lng,
-      p.lat,
-      p.lng
-    );
-    const diff = normalizeAngleDiff(bearing, state.heading);
+  // Use Real-Time Person Detection when camera + AI detector are active
+  const usePersonVision = state.cameraActive && state.detectorReady;
 
-    if (Math.abs(diff) <= HIT_TOLERANCE_DEG) {
+  if (usePersonVision && !state.soloMode) {
+    // Multiplayer: MUST aim crosshair on a real detected person in camera!
+    if (state.crosshairLockedOnPerson && aliveOpponents.length > 0) {
+      // Pick opponent closest to current compass bearing (or the sole opponent in 1v1)
+      let targetEntry = aliveOpponents[0];
+      if (aliveOpponents.length > 1) {
+        let bestDiff = Infinity;
+        for (const entry of aliveOpponents) {
+          const [, p] = entry;
+          const b = calculateBearing(state.playerPos.lat, state.playerPos.lng, p.lat, p.lng);
+          const d = Math.abs(normalizeAngleDiff(b, state.heading));
+          if (d < bestDiff) {
+            bestDiff = d;
+            targetEntry = entry;
+          }
+        }
+      }
+      const [targetUid, targetPlayer] = targetEntry;
       hitAny = true;
-      const newHp = Math.max(0, p.hp - dmg);
-      if (state.soloMode) {
-        p.hp = newHp;
-        p.alive = newHp > 0;
-      } else {
-        update(ref(db, `rooms/${state.roomCode}/players/${uid}`), {
-          hp: newHp,
-          alive: newHp > 0,
-        }).catch((err) => console.warn('Hit update error:', err));
+      const newHp = Math.max(0, targetPlayer.hp - dmg);
+      update(ref(db, `rooms/${state.roomCode}/players/${targetUid}`), {
+        hp: newHp,
+        alive: newHp > 0,
+      }).catch((err) => console.warn('Hit update error:', err));
+    }
+  } else {
+    // Solo mode (supports hitting real people OR virtual bots) or camera-off fallback
+    if (state.soloMode && usePersonVision && state.crosshairLockedOnPerson && aliveOpponents.length > 0) {
+      const [, bot] = aliveOpponents[0];
+      bot.hp = Math.max(0, bot.hp - dmg);
+      bot.alive = bot.hp > 0;
+      hitAny = true;
+    } else {
+      for (const [uid, p] of aliveOpponents) {
+        const bearing = calculateBearing(
+          state.playerPos.lat,
+          state.playerPos.lng,
+          p.lat,
+          p.lng
+        );
+        const diff = normalizeAngleDiff(bearing, state.heading);
+        if (Math.abs(diff) <= HIT_TOLERANCE_DEG) {
+          hitAny = true;
+          const newHp = Math.max(0, p.hp - dmg);
+          if (state.soloMode) {
+            p.hp = newHp;
+            p.alive = newHp > 0;
+          } else {
+            update(ref(db, `rooms/${state.roomCode}/players/${uid}`), {
+              hp: newHp,
+              alive: newHp > 0,
+            }).catch((err) => console.warn('Hit update error:', err));
+          }
+        }
       }
     }
   }
@@ -1116,16 +1265,46 @@ function renderArLayer() {
   if (!state.running) return;
 
   compassReadout.textContent = `HDG: ${String(Math.round(state.heading)).padStart(3, '0')}°`;
+  crosshair.classList.toggle('locked', state.crosshairLockedOnPerson);
 
   const halfFov = CAMERA_FOV_DEG / 2;
   const maxHp = state.meta.maxHp || DEFAULT_MAX_HP;
   const fragments = [];
+  const rosterChips = [];
   let leftCount = 0;
   let rightCount = 0;
 
+  const usePersonVision = state.cameraActive && state.detectorReady;
+
+  // 1. Render Real-Time Detected People Bounding Boxes (aim at real people!)
+  for (const box of state.detectedPeople) {
+    const lockedClass = box.locked ? 'locked' : '';
+    const label = box.locked ? '🎯 LOCKED' : 'PERSON';
+    fragments.push(`
+      <div class="person-box ${lockedClass}" style="left:${box.left.toFixed(1)}px; top:${box.top.toFixed(1)}px; width:${box.width.toFixed(1)}px; height:${box.height.toFixed(1)}px;">
+        <div class="person-box-label">${label}</div>
+      </div>
+    `);
+  }
+
+  // 2. Render Opponent HP Strip at top HUD (and only show floating GPS dots in Solo or no-camera fallback)
   for (const [uid, p] of Object.entries(state.players)) {
-    // Render only alive opponents
     if (uid === state.uid || p.team === state.team || !p.alive || p.hp <= 0) continue;
+
+    const teamClass = p.team === 'blue' ? 'team-blue' : 'team-red';
+    const hpPct = Math.round((p.hp / maxHp) * 100);
+
+    rosterChips.push(`
+      <div class="enemy-chip ${teamClass}">
+        <div class="enemy-chip-row">
+          <span>${escapeHtml(p.name)}</span>
+          <span class="enemy-chip-hp">${p.hp} HP</span>
+        </div>
+        <div class="enemy-hp-track">
+          <div class="enemy-hp-fill" style="width:${hpPct}%;"></div>
+        </div>
+      </div>
+    `);
 
     const dist = calculateDistance(
       state.playerPos.lat,
@@ -1140,28 +1319,41 @@ function renderArLayer() {
       p.lng
     );
     const diff = normalizeAngleDiff(bearing, state.heading);
-    const teamClass = p.team === 'blue' ? 'team-blue' : 'team-red';
-    const avatarIcon = p.team === 'blue' ? '🔵' : '🔴';
 
-    if (Math.abs(diff) <= halfFov) {
-      const leftPct = 50 + (diff / halfFov) * 50;
-      const scale = Math.max(0.7, Math.min(1.25, 20 / Math.max(dist, 8)));
-      const inSight = Math.abs(diff) <= HIT_TOLERANCE_DEG ? 'in-sight' : '';
-      const hpPct = Math.round((p.hp / maxHp) * 100);
-
-      fragments.push(`
-        <div class="enemy-marker ${teamClass} ${inSight}" style="left: ${leftPct.toFixed(2)}%; transform: translate(-50%, -50%) scale(${scale.toFixed(2)});">
-          <div class="enemy-tag">
-            <div class="enemy-name">${escapeHtml(p.name)}</div>
-            <div class="enemy-dist">${Math.round(dist)} m</div>
-            <div class="enemy-hp-track">
-              <div class="enemy-hp-fill" style="width: ${hpPct}%;"></div>
+    if (state.soloMode || !usePersonVision) {
+      // Virtual bot / no-camera fallback: show AR marker
+      const avatarIcon = p.team === 'blue' ? '🤖' : '👾';
+      if (Math.abs(diff) <= halfFov) {
+        const leftPct = 50 + (diff / halfFov) * 50;
+        const scale = Math.max(0.7, Math.min(1.25, 20 / Math.max(dist, 8)));
+        const inSight = Math.abs(diff) <= HIT_TOLERANCE_DEG ? 'in-sight' : '';
+        fragments.push(`
+          <div class="enemy-marker ${teamClass} ${inSight}" style="left: ${leftPct.toFixed(2)}%; transform: translate(-50%, -50%) scale(${scale.toFixed(2)});">
+            <div class="enemy-tag">
+              <div class="enemy-name">${escapeHtml(p.name)}</div>
+              <div class="enemy-dist">${Math.round(dist)} m</div>
+              <div class="enemy-hp-track">
+                <div class="enemy-hp-fill" style="width: ${hpPct}%;"></div>
+              </div>
             </div>
+            <div class="enemy-avatar">${avatarIcon}</div>
           </div>
-          <div class="enemy-avatar">${avatarIcon}</div>
-        </div>
-      `);
-    } else {
+        `);
+      } else {
+        const isLeft = diff < 0;
+        const side = isLeft ? 'left' : 'right';
+        const arrow = isLeft ? '◀' : '▶';
+        const offsetIdx = isLeft ? leftCount++ : rightCount++;
+        const topPct = 42 + offsetIdx * 10;
+        fragments.push(`
+          <div class="edge-indicator ${teamClass} ${side}" style="top: ${topPct}%;">
+            <span>${arrow}</span>
+            <span>${escapeHtml(p.name)} ${Math.round(dist)}m</span>
+          </div>
+        `);
+      }
+    } else if (dist > 12 && Math.abs(diff) > halfFov) {
+      // Real-person outdoor mode: only show directional edge arrow if opponent is far (>12m) & off-screen
       const isLeft = diff < 0;
       const side = isLeft ? 'left' : 'right';
       const arrow = isLeft ? '◀' : '▶';
@@ -1176,6 +1368,7 @@ function renderArLayer() {
     }
   }
 
+  enemyRosterHud.innerHTML = rosterChips.join('');
   arLayer.innerHTML = fragments.join('');
   state.rafId = requestAnimationFrame(renderArLayer);
 }
@@ -1235,9 +1428,12 @@ backLobbyBtn.addEventListener('click', async () => {
 fireBtn.addEventListener('click', fireWeapon);
 reloadBtn.addEventListener('click', reloadAmmo);
 fullscreenBtn.addEventListener('click', toggleFullscreen);
-forceLandscapeBtn.addEventListener('click', enterFullscreenAndLandscape);
+forcePortraitBtn.addEventListener('click', enterFullscreenAndPortrait);
 document.addEventListener('fullscreenchange', updateFullscreenIcon);
 document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
+
+// Preload person detection AI in background so it's ready right when match starts
+initPersonDetector();
 
 muteBtn.addEventListener('click', () => {
   sfx.init();

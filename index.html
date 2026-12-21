@@ -10,6 +10,9 @@
   <link rel="manifest" href="manifest.json" />
   <title>ซุ้มมือปืนเจ้าพ่อเดียว — Deaw The God father Gunman</title>
   <link rel="stylesheet" href="style.css" />
+  <!-- TensorFlow.js & COCO-SSD for Real-Time Person Detection -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 </head>
 <body>
   <!-- Camera Background & Fallback -->
@@ -58,7 +61,9 @@
 
       <div class="hud-top-actions">
         <button id="fullscreen-btn" class="icon-btn" type="button" aria-label="Toggle Fullscreen" title="เต็มจอ">
-          <span id="fullscreen-icon">⛶</span>
+          <svg id="fullscreen-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+          </svg>
         </button>
         <button id="mute-btn" class="icon-btn" type="button" aria-label="Toggle Sound" title="เปิด/ปิดเสียง">
           <span id="mute-icon">🔊</span>
@@ -67,10 +72,14 @@
     </header>
 
     <div class="telemetry-strip">
-      <span id="room-pill" class="pill">ROOM: ----</span>
+      <span id="room-pill" class="pill">ห้อง: ----</span>
+      <span id="ai-status" class="pill">AI เล็งคน: กำลังโหลด...</span>
       <span id="compass-readout" class="pill">HDG: 000°</span>
-      <span id="gps-status" class="pill">GPS: กำลังค้นหา...</span>
+      <span id="gps-status" class="pill hidden">GPS: --</span>
     </div>
+
+    <!-- Compact Opponent HP Strip (replaces floating blue dot) -->
+    <div id="enemy-roster-hud" class="enemy-roster-hud"></div>
 
     <footer class="hud-bottom">
       <div class="ammo-panel">
@@ -190,13 +199,13 @@
     </div>
   </section>
 
-  <!-- Force Landscape Overlay (shown in portrait mode) -->
+  <!-- Force Portrait Overlay (shown if rotated to landscape on mobile) -->
   <div id="rotate-overlay" class="rotate-overlay" aria-live="polite">
     <div class="rotate-card">
-      <div class="rotate-icon">📱↻</div>
-      <h2>กรุณาหมุนหน้าจอเป็นแนวนอน</h2>
-      <p>เกมบังคับเล่นแบบแนวนอน (Landscape) และเต็มจอ เพื่อมุมมอง AR ที่ดีที่สุด</p>
-      <button id="force-landscape-btn" class="primary-btn" type="button">⛶ เข้าโหมดเต็มจอแนวนอน</button>
+      <div class="rotate-icon">📱</div>
+      <h2>กรุณาถือเครื่องแนวตั้ง</h2>
+      <p>เกมนี้เล่นแบบแนวตั้ง (Portrait) และเต็มจอ เพื่อเล็งยิงคนผ่านกล้องได้ถนัดที่สุด</p>
+      <button id="force-portrait-btn" class="primary-btn" type="button">เข้าโหมดเต็มจอแนวตั้ง</button>
     </div>
   </div>
 
