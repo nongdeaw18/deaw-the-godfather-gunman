@@ -1,4 +1,4 @@
-# เจ้าพ่อเดียวซุ้มมือปืน Deaw The God father Gunman
+# ซุ้มมือปืนเจ้าพ่อเดียว Deaw The God father Gunman
 
 เว็บเกม **AR Camera Shooter (Mobile-First)** เล่นออนไลน์หลายคนผ่านกล้องหลังมือถือ, GPS, เข็มทิศ, Shake to Reload และ Firebase Realtime Database (รองรับแพ็กเกจฟรี Spark Plan และโฮสต์บน GitHub Pages)
 
