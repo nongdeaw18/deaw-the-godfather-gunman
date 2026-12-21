@@ -302,6 +302,7 @@ const state = {
   timeLeft: SURVIVAL_SECONDS,
   heading: 0,
   hasCompass: false,
+  forceLandscapeUi: false,
   manualCameraRotation: loadManualCameraRotation(),
   pendingManualCameraRotation: loadManualCameraRotation(),
   totalCameraRotation: loadManualCameraRotation(),
@@ -474,8 +475,13 @@ function getScreenOrientationAngle() {
 }
 
 function applyCameraTransform() {
+  const isViewportPortrait = window.innerHeight > window.innerWidth;
+  state.forceLandscapeUi = isViewportPortrait;
+  document.body.classList.toggle('force-landscape-ui', isViewportPortrait);
+
   if (!cameraFeed || !cameraContainer) return;
-  const total = normalizeRotationDeg(state.manualCameraRotation);
+  const baseCamRot = isViewportPortrait ? 90 : 0;
+  const total = normalizeRotationDeg(baseCamRot + state.manualCameraRotation);
   state.totalCameraRotation = total;
 
   const cw = cameraContainer.clientWidth || window.innerWidth;
@@ -555,9 +561,12 @@ function startPersonDetectionLoop() {
         const predictions = await state.detector.detect(cameraFeed, 6, 0.42);
         const vw = cameraFeed.videoWidth;
         const vh = cameraFeed.videoHeight;
-        const screenW = cameraContainer.clientWidth || window.innerWidth;
-        const screenH = cameraContainer.clientHeight || window.innerHeight;
-        const rot = state.totalCameraRotation || 0;
+        const screenW =
+          arLayer.clientWidth || (state.forceLandscapeUi ? window.innerHeight : window.innerWidth);
+        const screenH =
+          arLayer.clientHeight || (state.forceLandscapeUi ? window.innerWidth : window.innerHeight);
+        // Relative rotation between #camera-feed and #ar-layer (which sits inside #ui-stage)
+        const rot = normalizeRotationDeg(state.manualCameraRotation);
         const isQuarterTurn = Math.abs(rot) === 90;
         const elW = isQuarterTurn ? screenH : screenW;
         const elH = isQuarterTurn ? screenW : screenH;
@@ -753,17 +762,20 @@ function handleMotion(event) {
 
 function setupTouchDragFallback() {
   let dragging = false;
-  let lastX = 0;
+  let lastAxis = 0;
+
+  const getAxis = (e) => (state.forceLandscapeUi ? e.clientY : e.clientX);
 
   window.addEventListener('pointerdown', (e) => {
     if (!state.running || state.hasCompass || e.target.closest('button')) return;
     dragging = true;
-    lastX = e.clientX;
+    lastAxis = getAxis(e);
   });
   window.addEventListener('pointermove', (e) => {
     if (!dragging || state.hasCompass) return;
-    const dx = e.clientX - lastX;
-    lastX = e.clientX;
+    const axis = getAxis(e);
+    const dx = axis - lastAxis;
+    lastAxis = axis;
     state.heading = (state.heading - dx * 0.35 + 360) % 360;
     maybeSyncTelemetry();
   });
@@ -1614,3 +1626,4 @@ closeSettingsBtn.addEventListener('click', () => {
 
 initLobbyDefaults();
 setupTouchDragFallback();
+applyCameraTransform();
