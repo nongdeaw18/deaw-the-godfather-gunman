@@ -20,6 +20,7 @@ const RELOAD_TIME_MS = 850;
 const SHAKE_THRESHOLD = 19;
 const SHAKE_COOLDOWN_MS = 1200;
 const TELEMETRY_THROTTLE_MS = 700; // Spark Plan quota protection: max 1 write / 700ms
+const CAMERA_ROTATION_STORAGE_KEY = 'gunman_camera_rotation';
 
 const FALLBACK_POS = { lat: 13.7563, lng: 100.5018 };
 
@@ -52,11 +53,11 @@ const fireBtn = document.getElementById('fire-btn');
 const reloadBtn = document.getElementById('reload-btn');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 const fullscreenIcon = document.getElementById('fullscreen-icon');
-const forcePortraitBtn = document.getElementById('force-portrait-btn');
 const muteBtn = document.getElementById('mute-btn');
 const muteIcon = document.getElementById('mute-icon');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
 
+const cameraContainer = document.getElementById('camera-container');
 const cameraFeed = document.getElementById('camera-feed');
 const cameraFallback = document.getElementById('camera-fallback');
 const arLayer = document.getElementById('ar-layer');
@@ -75,6 +76,7 @@ const cfgTime = document.getElementById('cfg-time');
 const cfgHp = document.getElementById('cfg-hp');
 const cfgDmg = document.getElementById('cfg-dmg');
 const cfgAmmo = document.getElementById('cfg-ammo');
+const cfgCamRotationGroup = document.getElementById('cfg-cam-rotation-group');
 const saveSettingsBtn = document.getElementById('save-settings-btn');
 const closeSettingsBtn = document.getElementById('close-settings-btn');
 
@@ -229,6 +231,24 @@ function triggerDamageFeedback() {
   }
 }
 
+function loadManualCameraRotation() {
+  try {
+    const raw = Number(localStorage.getItem(CAMERA_ROTATION_STORAGE_KEY));
+    if (raw === 0 || raw === 90 || raw === -90 || raw === 180) return raw;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 0;
+}
+
+function saveManualCameraRotation(deg) {
+  try {
+    localStorage.setItem(CAMERA_ROTATION_STORAGE_KEY, String(deg));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 // --- Persistent Session UID ---
 function getSessionUid() {
   let uid = sessionStorage.getItem('ar_shooter_uid');
@@ -282,6 +302,12 @@ const state = {
   timeLeft: SURVIVAL_SECONDS,
   heading: 0,
   hasCompass: false,
+  manualCameraRotation: loadManualCameraRotation(),
+  pendingManualCameraRotation: loadManualCameraRotation(),
+  autoCameraRotation: 0,
+  totalCameraRotation: loadManualCameraRotation(),
+  physicalDeviceAngle: 0,
+  hasPhysicalTilt: false,
   playerPos: { ...FALLBACK_POS },
   shotsFired: 0,
   shotsHit: 0,
@@ -386,7 +412,7 @@ function spawnSoloBots() {
 
 async function startSoloMode() {
   sfx.init();
-  await enterFullscreenAndPortrait();
+  await enterFullscreen();
   await requestMotionAndOrientationPermissions();
   state.soloMode = true;
   state.isHost = true;
@@ -409,8 +435,8 @@ async function startSoloMode() {
   await beginMatch();
 }
 
-// --- Fullscreen & Force Portrait ---
-async function enterFullscreenAndPortrait() {
+// --- Fullscreen & Camera Layer Orientation ---
+async function enterFullscreen() {
   const docEl = document.documentElement;
   try {
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
@@ -423,14 +449,63 @@ async function enterFullscreenAndPortrait() {
   } catch (err) {
     console.warn('Fullscreen request failed/unsupported:', err);
   }
+}
 
-  try {
-    if (screen.orientation && typeof screen.orientation.lock === 'function') {
-      await screen.orientation.lock('portrait');
-    }
-  } catch (err) {
-    console.warn('Orientation lock unsupported (e.g. iOS Safari/Desktop):', err);
+function normalizeRotationDeg(deg) {
+  const snapped = Math.round(deg / 90) * 90;
+  let norm = ((snapped % 360) + 360) % 360;
+  if (norm === 270) norm = -90;
+  return norm;
+}
+
+function getScreenOrientationAngle() {
+  const raw =
+    screen.orientation && typeof screen.orientation.angle === 'number'
+      ? screen.orientation.angle
+      : typeof window.orientation === 'number'
+        ? window.orientation
+        : 0;
+  return normalizeRotationDeg(raw || 0);
+}
+
+function detectPhysicalDeviceAngle(beta, gamma) {
+  if (typeof beta !== 'number' || typeof gamma !== 'number') return null;
+  const absB = Math.abs(beta);
+  const absG = Math.abs(gamma);
+  // Ignore near-flat device poses so orientation doesn't flicker on a table
+  if (absB < 22 && absG < 22) return null;
+
+  // Hysteresis margin (10 deg) to prevent jitter around 45-degree diagonal
+  if (absG > absB + 10) {
+    return gamma < 0 ? 90 : -90;
   }
+  if (absB > absG + 10) {
+    return beta >= 0 ? 0 : 180;
+  }
+  return null;
+}
+
+function applyCameraTransform() {
+  if (!cameraFeed || !cameraContainer) return;
+  const screenAngle = getScreenOrientationAngle();
+  const physicalAngle = state.hasPhysicalTilt ? state.physicalDeviceAngle : screenAngle;
+  state.autoCameraRotation = normalizeRotationDeg(physicalAngle - screenAngle);
+  const total = normalizeRotationDeg(state.autoCameraRotation + state.manualCameraRotation);
+  state.totalCameraRotation = total;
+
+  const cw = cameraContainer.clientWidth || window.innerWidth;
+  const ch = cameraContainer.clientHeight || window.innerHeight;
+  const isQuarterTurn = Math.abs(total) === 90;
+
+  // Swap width/height on 90/-90 turns so object-fit: cover fills the screen without stretching
+  if (isQuarterTurn) {
+    cameraFeed.style.width = `${ch}px`;
+    cameraFeed.style.height = `${cw}px`;
+  } else {
+    cameraFeed.style.width = '100%';
+    cameraFeed.style.height = '100%';
+  }
+  cameraFeed.style.transform = `translate(-50%, -50%) rotate(${total}deg)`;
 }
 
 async function toggleFullscreen() {
@@ -442,7 +517,7 @@ async function toggleFullscreen() {
       console.warn('Exit fullscreen error:', err);
     }
   } else {
-    await enterFullscreenAndPortrait();
+    await enterFullscreen();
   }
 }
 
@@ -495,13 +570,17 @@ function startPersonDetectionLoop() {
         const predictions = await state.detector.detect(cameraFeed, 6, 0.42);
         const vw = cameraFeed.videoWidth;
         const vh = cameraFeed.videoHeight;
-        const cw = cameraFeed.clientWidth || window.innerWidth;
-        const ch = cameraFeed.clientHeight || window.innerHeight;
-        const scale = Math.max(cw / vw, ch / vh);
-        const offsetX = (cw - vw * scale) / 2;
-        const offsetY = (ch - vh * scale) / 2;
-        const cx = cw / 2;
-        const cy = ch / 2;
+        const screenW = cameraContainer.clientWidth || window.innerWidth;
+        const screenH = cameraContainer.clientHeight || window.innerHeight;
+        const rot = state.totalCameraRotation || 0;
+        const isQuarterTurn = Math.abs(rot) === 90;
+        const elW = isQuarterTurn ? screenH : screenW;
+        const elH = isQuarterTurn ? screenW : screenH;
+        const scale = Math.max(elW / vw, elH / vh);
+        const offsetX = (elW - vw * scale) / 2;
+        const offsetY = (elH - vh * scale) / 2;
+        const cx = screenW / 2;
+        const cy = screenH / 2;
         const pad = 16;
 
         let anyLocked = false;
@@ -510,10 +589,35 @@ function startPersonDetectionLoop() {
         for (const p of predictions) {
           if (p.class !== 'person') continue;
           const [x, y, w, h] = p.bbox;
-          const left = x * scale + offsetX;
-          const top = y * scale + offsetY;
-          const width = w * scale;
-          const height = h * scale;
+          const lx = x * scale + offsetX;
+          const ly = y * scale + offsetY;
+          const lw = w * scale;
+          const lh = h * scale;
+          const dx = lx + lw / 2 - elW / 2;
+          const dy = ly + lh / 2 - elH / 2;
+
+          let sxCenter = cx + dx;
+          let syCenter = cy + dy;
+          let width = lw;
+          let height = lh;
+
+          if (rot === 90) {
+            sxCenter = cx - dy;
+            syCenter = cy + dx;
+            width = lh;
+            height = lw;
+          } else if (rot === -90) {
+            sxCenter = cx + dy;
+            syCenter = cy - dx;
+            width = lh;
+            height = lw;
+          } else if (rot === 180) {
+            sxCenter = cx - dx;
+            syCenter = cy - dy;
+          }
+
+          const left = sxCenter - width / 2;
+          const top = syCenter - height / 2;
           const locked =
             cx >= left - pad &&
             cx <= left + width + pad &&
@@ -561,14 +665,29 @@ async function initSensorsOnce() {
   if (state.sensorsInitialized) return;
   state.sensorsInitialized = true;
 
-  // Camera
+  // Camera: request wide 16:9 landscape stream so view isn't overly cropped/zoomed
   if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false,
-      });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+            aspectRatio: { ideal: 16 / 9 },
+          },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+      }
       cameraFeed.srcObject = stream;
+      cameraFeed.addEventListener('loadedmetadata', applyCameraTransform, { once: true });
+      applyCameraTransform();
       state.cameraActive = true;
       cameraFallback.classList.add('hidden');
     } catch {
@@ -607,18 +726,22 @@ async function initSensorsOnce() {
 }
 
 function handleOrientation(event) {
+  const physicalAngle = detectPhysicalDeviceAngle(event.beta, event.gamma);
+  if (physicalAngle !== null) {
+    state.hasPhysicalTilt = true;
+    if (physicalAngle !== state.physicalDeviceAngle) {
+      state.physicalDeviceAngle = physicalAngle;
+      applyCameraTransform();
+    }
+  }
+
   let heading = null;
   if (typeof event.webkitCompassHeading === 'number') {
     // iOS Safari reports true compass heading relative to screen orientation
     heading = event.webkitCompassHeading;
   } else if (typeof event.alpha === 'number') {
     // Android / standard: adjust alpha by landscape screen orientation angle
-    const screenAngle =
-      (screen.orientation && typeof screen.orientation.angle === 'number'
-        ? screen.orientation.angle
-        : typeof window.orientation === 'number'
-          ? window.orientation
-          : 0) || 0;
+    const screenAngle = getScreenOrientationAngle();
     heading = (360 - event.alpha + screenAngle) % 360;
   }
   if (heading !== null && !Number.isNaN(heading)) {
@@ -748,7 +871,7 @@ async function enterRoom(isCreate) {
   }
 
   sfx.init();
-  await enterFullscreenAndPortrait();
+  await enterFullscreen();
   await requestMotionAndOrientationPermissions();
 
   const name = playerNameInput.value.trim() || generateRandomNickname();
@@ -900,7 +1023,7 @@ function escapeHtml(str) {
 async function hostStartMatch() {
   if (!state.isHost || !state.roomCode) return;
   sfx.init();
-  await enterFullscreenAndPortrait();
+  await enterFullscreen();
   await requestMotionAndOrientationPermissions();
   const durationSec = state.meta.survivalSeconds || state.customSettings.survivalSeconds || SURVIVAL_SECONDS;
   const startAt = getServerNow() + 3000;
@@ -1428,9 +1551,13 @@ backLobbyBtn.addEventListener('click', async () => {
 fireBtn.addEventListener('click', fireWeapon);
 reloadBtn.addEventListener('click', reloadAmmo);
 fullscreenBtn.addEventListener('click', toggleFullscreen);
-forcePortraitBtn.addEventListener('click', enterFullscreenAndPortrait);
 document.addEventListener('fullscreenchange', updateFullscreenIcon);
 document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
+if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+  screen.orientation.addEventListener('change', applyCameraTransform);
+}
+window.addEventListener('orientationchange', applyCameraTransform);
+window.addEventListener('resize', applyCameraTransform);
 
 // Preload person detection AI in background so it's ready right when match starts
 initPersonDetector();
@@ -1450,6 +1577,23 @@ secretSettingsBtn.addEventListener('click', () => {
   settingsModal.classList.remove('hidden');
 });
 
+function syncRotationButtonsUi(selectedDeg) {
+  if (!cfgCamRotationGroup) return;
+  for (const btn of cfgCamRotationGroup.querySelectorAll('.rot-btn')) {
+    btn.classList.toggle('active', Number(btn.dataset.deg) === selectedDeg);
+  }
+}
+
+if (cfgCamRotationGroup) {
+  cfgCamRotationGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('.rot-btn');
+    if (!btn) return;
+    const deg = normalizeRotationDeg(Number(btn.dataset.deg) || 0);
+    state.pendingManualCameraRotation = deg;
+    syncRotationButtonsUi(deg);
+  });
+}
+
 pinUnlockBtn.addEventListener('click', () => {
   if (pinInput.value === '12345') {
     pinGate.classList.add('hidden');
@@ -1458,6 +1602,8 @@ pinUnlockBtn.addEventListener('click', () => {
     cfgHp.value = state.customSettings.maxHp;
     cfgDmg.value = state.customSettings.damage;
     cfgAmmo.value = state.customSettings.maxAmmo;
+    state.pendingManualCameraRotation = state.manualCameraRotation;
+    syncRotationButtonsUi(state.pendingManualCameraRotation);
   } else {
     pinError.classList.remove('hidden');
   }
@@ -1470,6 +1616,9 @@ saveSettingsBtn.addEventListener('click', async () => {
   const maxAmmo = Math.max(1, Math.min(50, Number(cfgAmmo.value) || 6));
 
   state.customSettings = { survivalSeconds, maxHp, damage, maxAmmo };
+  state.manualCameraRotation = normalizeRotationDeg(state.pendingManualCameraRotation);
+  saveManualCameraRotation(state.manualCameraRotation);
+  applyCameraTransform();
 
   if (db && state.roomCode && state.isHost) {
     await update(ref(db, `rooms/${state.roomCode}/meta`), {
