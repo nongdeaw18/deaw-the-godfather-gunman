@@ -304,10 +304,7 @@ const state = {
   hasCompass: false,
   manualCameraRotation: loadManualCameraRotation(),
   pendingManualCameraRotation: loadManualCameraRotation(),
-  autoCameraRotation: 0,
   totalCameraRotation: loadManualCameraRotation(),
-  physicalDeviceAngle: 0,
-  hasPhysicalTilt: false,
   playerPos: { ...FALLBACK_POS },
   shotsFired: 0,
   shotsHit: 0,
@@ -435,7 +432,7 @@ async function startSoloMode() {
   await beginMatch();
 }
 
-// --- Fullscreen & Camera Layer Orientation ---
+// --- Fullscreen & Landscape Orientation ---
 async function enterFullscreen() {
   const docEl = document.documentElement;
   try {
@@ -448,6 +445,14 @@ async function enterFullscreen() {
     }
   } catch (err) {
     console.warn('Fullscreen request failed/unsupported:', err);
+  }
+
+  try {
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      await screen.orientation.lock('landscape');
+    }
+  } catch (err) {
+    console.warn('Landscape orientation lock unsupported (e.g. iOS Safari/Desktop):', err);
   }
 }
 
@@ -468,29 +473,9 @@ function getScreenOrientationAngle() {
   return normalizeRotationDeg(raw || 0);
 }
 
-function detectPhysicalDeviceAngle(beta, gamma) {
-  if (typeof beta !== 'number' || typeof gamma !== 'number') return null;
-  const absB = Math.abs(beta);
-  const absG = Math.abs(gamma);
-  // Ignore near-flat device poses so orientation doesn't flicker on a table
-  if (absB < 22 && absG < 22) return null;
-
-  // Hysteresis margin (10 deg) to prevent jitter around 45-degree diagonal
-  if (absG > absB + 10) {
-    return gamma < 0 ? 90 : -90;
-  }
-  if (absB > absG + 10) {
-    return beta >= 0 ? 0 : 180;
-  }
-  return null;
-}
-
 function applyCameraTransform() {
   if (!cameraFeed || !cameraContainer) return;
-  const screenAngle = getScreenOrientationAngle();
-  const physicalAngle = state.hasPhysicalTilt ? state.physicalDeviceAngle : screenAngle;
-  state.autoCameraRotation = normalizeRotationDeg(physicalAngle - screenAngle);
-  const total = normalizeRotationDeg(state.autoCameraRotation + state.manualCameraRotation);
+  const total = normalizeRotationDeg(state.manualCameraRotation);
   state.totalCameraRotation = total;
 
   const cw = cameraContainer.clientWidth || window.innerWidth;
@@ -726,15 +711,6 @@ async function initSensorsOnce() {
 }
 
 function handleOrientation(event) {
-  const physicalAngle = detectPhysicalDeviceAngle(event.beta, event.gamma);
-  if (physicalAngle !== null) {
-    state.hasPhysicalTilt = true;
-    if (physicalAngle !== state.physicalDeviceAngle) {
-      state.physicalDeviceAngle = physicalAngle;
-      applyCameraTransform();
-    }
-  }
-
   let heading = null;
   if (typeof event.webkitCompassHeading === 'number') {
     // iOS Safari reports true compass heading relative to screen orientation
