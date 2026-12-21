@@ -20,8 +20,10 @@
 
 html,
 body {
+  position: fixed;
+  inset: 0;
   width: 100%;
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
   background-color: #000;
   color: var(--text-main);
@@ -65,14 +67,14 @@ body {
 }
 
 body.force-landscape-ui #ui-stage {
-  top: 50%;
-  left: 50%;
+  top: 0;
+  left: 0;
   right: auto;
   bottom: auto;
-  width: 100dvh;
+  width: 100vh;
   height: 100vw;
-  transform: translate(-50%, -50%) rotate(90deg);
-  transform-origin: center center;
+  transform-origin: 0 0;
+  transform: rotate(90deg) translateY(-100%);
 }
 
 #camera-fallback {

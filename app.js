@@ -434,13 +434,20 @@ async function startSoloMode() {
   await beginMatch();
 }
 
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(resolve, ms)),
+  ]);
+}
+
 // --- Fullscreen & Landscape Orientation ---
 async function enterFullscreen() {
   const docEl = document.documentElement;
   try {
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
       if (docEl.requestFullscreen) {
-        await docEl.requestFullscreen({ navigationUI: 'hide' });
+        await withTimeout(docEl.requestFullscreen({ navigationUI: 'hide' }), 900);
       } else if (docEl.webkitRequestFullscreen) {
         docEl.webkitRequestFullscreen();
       }
@@ -451,7 +458,7 @@ async function enterFullscreen() {
 
   try {
     if (screen.orientation && typeof screen.orientation.lock === 'function') {
-      await screen.orientation.lock('landscape');
+      await withTimeout(screen.orientation.lock('landscape'), 900);
     }
   } catch (err) {
     console.warn('Landscape orientation lock unsupported (e.g. iOS Safari/Desktop):', err);
@@ -1129,7 +1136,7 @@ function startPreMatchCountdown() {
 }
 
 async function beginMatch() {
-  await initSensorsOnce();
+  initSensorsOnce();
   initPersonDetector();
 
   state.activeStartAt = state.meta.startAt;
@@ -1570,6 +1577,9 @@ if (screen.orientation && typeof screen.orientation.addEventListener === 'functi
 }
 window.addEventListener('orientationchange', applyCameraTransform);
 window.addEventListener('resize', applyCameraTransform);
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(applyCameraTransform).observe(document.documentElement);
+}
 
 // Preload person detection AI in background so it's ready right when match starts
 initPersonDetector();
