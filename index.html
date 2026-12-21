@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>เจ้าพ่อเดียวซุ้มมือปืน — Deaw The God father Gunman</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Camera Background & Fallback -->
+  <div id="camera-container">
+    <video id="camera-feed" autoplay playsinline muted></video>
+    <div id="camera-fallback" class="hidden">
+      <div class="fallback-grid"></div>
+      <span class="fallback-label">NO CAMERA — TACTICAL BLACKOUT MODE</span>
+    </div>
+  </div>
+
+  <!-- Damage Vignette -->
+  <div id="damage-overlay"></div>
+
+  <!-- AR World Layer (Floating Opponents & Edge Indicators) -->
+  <div id="ar-layer"></div>
+
+  <!-- Center Crosshair -->
+  <div id="crosshair" aria-hidden="true">
+    <div class="ch-ring"></div>
+    <div class="ch-line ch-top"></div>
+    <div class="ch-line ch-bottom"></div>
+    <div class="ch-line ch-left"></div>
+    <div class="ch-line ch-right"></div>
+    <div class="ch-dot"></div>
+    <div id="hit-marker" class="hit-marker">✕</div>
+  </div>
+
+  <!-- HUD Layer -->
+  <div id="hud" class="hidden">
+    <header class="hud-top">
+      <div class="hud-panel hp-panel">
+        <div class="panel-label">
+          <span id="hud-player-label">HP</span>
+          <span id="hp-text">100 / 100</span>
+        </div>
+        <div class="bar-track">
+          <div id="hp-bar" class="bar-fill hp-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+
+      <div class="hud-panel timer-panel">
+        <div class="panel-label center">SURVIVAL</div>
+        <div id="timer-text" class="timer-value">01:00</div>
+      </div>
+
+      <button id="mute-btn" class="icon-btn" type="button" aria-label="Toggle Sound">
+        <span id="mute-icon">🔊</span>
+      </button>
+    </header>
+
+    <div class="telemetry-strip">
+      <span id="room-pill" class="pill">ROOM: ----</span>
+      <span id="compass-readout" class="pill">HDG: 000°</span>
+      <span id="gps-status" class="pill">GPS: กำลังค้นหา...</span>
+    </div>
+
+    <footer class="hud-bottom">
+      <div class="ammo-panel">
+        <div class="ammo-count">
+          <span id="ammo-text">6</span>
+          <span id="ammo-max-text" class="ammo-max">/ 6</span>
+        </div>
+        <div id="reload-hint" class="reload-hint">เขย่าเครื่องเพื่อรีโหลด</div>
+        <button id="reload-btn" class="secondary-btn" type="button">↻ RELOAD</button>
+      </div>
+
+      <button id="fire-btn" class="fire-btn" type="button">FIRE</button>
+    </footer>
+  </div>
+
+  <!-- Lobby / Join Screen -->
+  <section id="start-screen" class="overlay-screen">
+    <div class="modal-card lobby-card">
+      <button id="secret-settings-btn" class="gear-btn" type="button" aria-label="Settings">⚙️</button>
+      <div class="badge">MULTIPLAYER AR</div>
+      <h1>เจ้าพ่อเดียวซุ้มมือปืน</h1>
+      <p class="game-sub">Deaw The God father Gunman</p>
+      <p id="firebase-warning" class="warning-banner hidden">
+        ⚠️ ยังไม่ได้ตั้งค่า <code>firebase-config.js</code> กรุณาใส่คีย์ Firebase ก่อนเล่นออนไลน์
+      </p>
+
+      <div id="lobby-form" class="lobby-form">
+        <div class="field-group">
+          <label for="player-name">ชื่อเล่น (Nickname)</label>
+          <input id="player-name" type="text" maxlength="16" placeholder="เช่น Sniper01" autocomplete="off" />
+        </div>
+
+        <div class="field-group">
+          <label>เลือกฝั่ง (Team)</label>
+          <div class="team-selector">
+            <button id="team-red-btn" class="team-btn red active" type="button" data-team="red">🔴 ทีมแดง</button>
+            <button id="team-blue-btn" class="team-btn blue" type="button" data-team="blue">🔵 ทีมน้ำเงิน</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="room-code-input">รหัสห้อง (Room Code)</label>
+          <div class="room-row">
+            <input id="room-code-input" type="text" maxlength="8" placeholder="เช่น AR2026" autocomplete="off" />
+            <button id="create-room-btn" class="secondary-btn" type="button">สร้างห้อง</button>
+          </div>
+        </div>
+
+        <button id="join-room-btn" class="primary-btn" type="button">เข้าร่วมห้อง / JOIN ROOM</button>
+        <button id="solo-mode-btn" class="secondary-btn full-width" type="button">🎯 เล่นคนเดียว / ทดสอบบอท (ไม่ต้องใช้ Firebase)</button>
+        <p id="lobby-error" class="error-text hidden"></p>
+      </div>
+
+      <!-- Waiting Room View (after joining) -->
+      <div id="waiting-room" class="waiting-room hidden">
+        <div class="room-header">
+          <span>ROOM CODE: <strong id="display-room-code">----</strong></span>
+          <button id="leave-room-btn" class="text-btn" type="button">ออกห้อง</button>
+        </div>
+
+        <div class="teams-roster">
+          <div class="roster-col red">
+            <div class="roster-title">🔴 ทีมแดง</div>
+            <ul id="roster-red" class="roster-list"></ul>
+          </div>
+          <div class="roster-col blue">
+            <div class="roster-title">🔵 ทีมน้ำเงิน</div>
+            <ul id="roster-blue" class="roster-list"></ul>
+          </div>
+        </div>
+
+        <button id="start-match-btn" class="primary-btn hidden" type="button">เริ่มเกม / START MATCH</button>
+        <p id="waiting-hint" class="perm-note">รอหัวหน้าห้องกดเริ่มเกม... (จะขอสิทธิ์กล้อง/GPS/เซนเซอร์เมื่อเริ่ม)</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Secret Settings Modal (PIN Protected) -->
+  <section id="settings-modal" class="overlay-screen hidden">
+    <div class="modal-card">
+      <div class="badge">ADMIN SETTINGS</div>
+      <h2>ตั้งค่าแมตช์</h2>
+
+      <div id="pin-gate" class="lobby-form">
+        <div class="field-group">
+          <label for="pin-input">กรอกรหัสผ่านเพื่อปลดล็อก</label>
+          <input id="pin-input" type="password" inputmode="numeric" maxlength="10" placeholder="•••••" autocomplete="off" />
+        </div>
+        <button id="pin-unlock-btn" class="primary-btn" type="button">ปลดล็อก</button>
+        <p id="pin-error" class="error-text hidden">รหัสผ่านไม่ถูกต้อง</p>
+      </div>
+
+      <div id="settings-panel" class="lobby-form hidden">
+        <div class="field-group">
+          <label for="cfg-time">เวลาเกม (วินาที)</label>
+          <input id="cfg-time" type="number" min="15" max="600" value="90" />
+        </div>
+        <div class="field-group">
+          <label for="cfg-hp">เลือดเริ่มต้น (Max HP)</label>
+          <input id="cfg-hp" type="number" min="20" max="1000" value="100" />
+        </div>
+        <div class="field-group">
+          <label for="cfg-dmg">ดาเมจต่อนัด (Damage)</label>
+          <input id="cfg-dmg" type="number" min="5" max="500" value="25" />
+        </div>
+        <div class="field-group">
+          <label for="cfg-ammo">จำนวนกระสุนสูงสุด (Max Ammo)</label>
+          <input id="cfg-ammo" type="number" min="1" max="50" value="6" />
+        </div>
+        <button id="save-settings-btn" class="primary-btn" type="button">บันทึกการตั้งค่า</button>
+      </div>
+
+      <button id="close-settings-btn" class="secondary-btn full-width" type="button" style="margin-top: 10px;">ปิดหน้าต่าง</button>
+    </div>
+  </section>
+
+  <!-- 3-2-1 Countdown Overlay -->
+  <div id="countdown-overlay" class="countdown-overlay hidden" aria-live="assertive">
+    <div id="countdown-text" class="countdown-number">3</div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <section id="gameover-screen" class="overlay-screen hidden">
+    <div id="resultModal" class="modal-card">
+      <div id="result-badge" class="badge">GAME OVER</div>
+      <h1 id="result-title">DEFEAT</h1>
+      <p id="result-reason" class="subtitle">พลังชีวิตหมด</p>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <span class="stat-label">HP คงเหลือ</span>
+          <span id="stat-hp" class="stat-val">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">ยิงโดน</span>
+          <span id="stat-hits" class="stat-val">0</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-label">ความแม่นยำ</span>
+          <span id="stat-acc" class="stat-val">0%</span>
+        </div>
+      </div>
+      <div class="gameover-actions">
+        <button id="rematch-btn" class="primary-btn hidden" type="button">เล่นอีกครั้ง (ห้องเดิม)</button>
+        <p id="rematch-wait-hint" class="perm-note hidden">รอหัวหน้าห้องกดเล่นอีกครั้ง...</p>
+        <button id="back-lobby-btn" class="secondary-btn full-width" type="button">กลับห้องรอ / BACK TO LOBBY</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
