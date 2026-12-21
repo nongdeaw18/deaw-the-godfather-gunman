@@ -49,6 +49,9 @@ const waitingHint = document.getElementById('waiting-hint');
 
 const fireBtn = document.getElementById('fire-btn');
 const reloadBtn = document.getElementById('reload-btn');
+const fullscreenBtn = document.getElementById('fullscreen-btn');
+const fullscreenIcon = document.getElementById('fullscreen-icon');
+const forceLandscapeBtn = document.getElementById('force-landscape-btn');
 const muteBtn = document.getElementById('mute-btn');
 const muteIcon = document.getElementById('mute-icon');
 const backLobbyBtn = document.getElementById('back-lobby-btn');
@@ -373,6 +376,7 @@ function spawnSoloBots() {
 
 async function startSoloMode() {
   sfx.init();
+  await enterFullscreenAndLandscape();
   await requestMotionAndOrientationPermissions();
   state.soloMode = true;
   state.isHost = true;
@@ -393,6 +397,48 @@ async function startSoloMode() {
   };
   spawnSoloBots();
   await beginMatch();
+}
+
+// --- Fullscreen & Force Landscape ---
+async function enterFullscreenAndLandscape() {
+  const docEl = document.documentElement;
+  try {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (docEl.requestFullscreen) {
+        await docEl.requestFullscreen({ navigationUI: 'hide' });
+      } else if (docEl.webkitRequestFullscreen) {
+        docEl.webkitRequestFullscreen();
+      }
+    }
+  } catch (err) {
+    console.warn('Fullscreen request failed/unsupported:', err);
+  }
+
+  try {
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      await screen.orientation.lock('landscape');
+    }
+  } catch (err) {
+    console.warn('Orientation lock unsupported (e.g. iOS Safari/Desktop):', err);
+  }
+}
+
+async function toggleFullscreen() {
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    try {
+      if (document.exitFullscreen) await document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+    } catch (err) {
+      console.warn('Exit fullscreen error:', err);
+    }
+  } else {
+    await enterFullscreenAndLandscape();
+  }
+}
+
+function updateFullscreenIcon() {
+  const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  fullscreenIcon.textContent = isFs ? '🗗' : '⛶';
 }
 
 // --- Sensors & Permissions ---
@@ -460,9 +506,17 @@ async function initSensorsOnce() {
 function handleOrientation(event) {
   let heading = null;
   if (typeof event.webkitCompassHeading === 'number') {
+    // iOS Safari reports true compass heading relative to screen orientation
     heading = event.webkitCompassHeading;
   } else if (typeof event.alpha === 'number') {
-    heading = (360 - event.alpha) % 360;
+    // Android / standard: adjust alpha by landscape screen orientation angle
+    const screenAngle =
+      (screen.orientation && typeof screen.orientation.angle === 'number'
+        ? screen.orientation.angle
+        : typeof window.orientation === 'number'
+          ? window.orientation
+          : 0) || 0;
+    heading = (360 - event.alpha + screenAngle) % 360;
   }
   if (heading !== null && !Number.isNaN(heading)) {
     state.hasCompass = true;
@@ -568,6 +622,7 @@ async function enterRoom(isCreate) {
   }
 
   sfx.init();
+  await enterFullscreenAndLandscape();
   await requestMotionAndOrientationPermissions();
 
   const name = playerNameInput.value.trim();
@@ -726,6 +781,7 @@ function escapeHtml(str) {
 async function hostStartMatch() {
   if (!state.isHost || !state.roomCode) return;
   sfx.init();
+  await enterFullscreenAndLandscape();
   await requestMotionAndOrientationPermissions();
   const durationSec = state.meta.survivalSeconds || state.customSettings.survivalSeconds || SURVIVAL_SECONDS;
   const startAt = getServerNow() + 3000;
@@ -1150,6 +1206,10 @@ backLobbyBtn.addEventListener('click', async () => {
 
 fireBtn.addEventListener('click', fireWeapon);
 reloadBtn.addEventListener('click', reloadAmmo);
+fullscreenBtn.addEventListener('click', toggleFullscreen);
+forceLandscapeBtn.addEventListener('click', enterFullscreenAndLandscape);
+document.addEventListener('fullscreenchange', updateFullscreenIcon);
+document.addEventListener('webkitfullscreenchange', updateFullscreenIcon);
 
 muteBtn.addEventListener('click', () => {
   sfx.init();

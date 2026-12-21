@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#070b12" />
+  <link rel="manifest" href="manifest.json" />
   <title>เจ้าพ่อเดียวซุ้มมือปืน — Deaw The God father Gunman</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -51,9 +56,14 @@
         <div id="timer-text" class="timer-value">01:00</div>
       </div>
 
-      <button id="mute-btn" class="icon-btn" type="button" aria-label="Toggle Sound">
-        <span id="mute-icon">🔊</span>
-      </button>
+      <div class="hud-top-actions">
+        <button id="fullscreen-btn" class="icon-btn" type="button" aria-label="Toggle Fullscreen" title="เต็มจอ">
+          <span id="fullscreen-icon">⛶</span>
+        </button>
+        <button id="mute-btn" class="icon-btn" type="button" aria-label="Toggle Sound" title="เปิด/ปิดเสียง">
+          <span id="mute-icon">🔊</span>
+        </button>
+      </div>
     </header>
 
     <div class="telemetry-strip">
@@ -176,6 +186,16 @@
       <button id="close-settings-btn" class="secondary-btn full-width" type="button" style="margin-top: 10px;">ปิดหน้าต่าง</button>
     </div>
   </section>
+
+  <!-- Force Landscape Overlay (shown in portrait mode) -->
+  <div id="rotate-overlay" class="rotate-overlay" aria-live="polite">
+    <div class="rotate-card">
+      <div class="rotate-icon">📱↻</div>
+      <h2>กรุณาหมุนหน้าจอเป็นแนวนอน</h2>
+      <p>เกมบังคับเล่นแบบแนวนอน (Landscape) และเต็มจอ เพื่อมุมมอง AR ที่ดีที่สุด</p>
+      <button id="force-landscape-btn" class="primary-btn" type="button">⛶ เข้าโหมดเต็มจอแนวนอน</button>
+    </div>
+  </div>
 
   <!-- 3-2-1 Countdown Overlay -->
   <div id="countdown-overlay" class="countdown-overlay hidden" aria-live="assertive">
